@@ -5,13 +5,12 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 import java.util.Map;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 public class RetrySchedulerTest {
     @Test
     void shouldPollDeliveriesInDueTimeOrder(){
-        RetryScheduler retryScheduler = new RetryScheduler();
+        RetryScheduler retryScheduler = new RetryScheduler(100);
         ScheduledDelivery d1 =
                 new ScheduledDelivery("event-C", "endpoint-1", 1, 500);
 
@@ -35,7 +34,7 @@ public class RetrySchedulerTest {
     @Test
     void shouldNotRemoveDeliveriesThatAreNotDue() {
 
-        RetryScheduler scheduler = new RetryScheduler();
+        RetryScheduler scheduler = new RetryScheduler(100);
 
         ScheduledDelivery d1 =
                 new ScheduledDelivery("event-A", "endpoint-1", 1, 100);
@@ -67,7 +66,7 @@ public class RetrySchedulerTest {
 
     @Test
     void keepsSameEventScheduledForDifferentEndpoints() {
-        RetryScheduler scheduler = new RetryScheduler();
+        RetryScheduler scheduler = new RetryScheduler(100);
 
         ScheduledDelivery toOrders =
                 new ScheduledDelivery("event-A", "endpoint-orders", 1, 100);
@@ -83,7 +82,7 @@ public class RetrySchedulerTest {
     @Test
     void shouldOrderDeliveriesWithSameDueTimeByEventId() {
 
-        RetryScheduler scheduler = new RetryScheduler();
+        RetryScheduler scheduler = new RetryScheduler(100);
 
         ScheduledDelivery d1 =
                 new ScheduledDelivery("event-C", "endpoint-1", 1, 100);
@@ -110,7 +109,7 @@ public class RetrySchedulerTest {
     @Test
     void shouldReturnEmptyWhenQueueIsEmpty() {
 
-        RetryScheduler scheduler = new RetryScheduler();
+        RetryScheduler scheduler = new RetryScheduler(100);
 
         assertTrue(scheduler.peekNext().isEmpty());
     }
@@ -118,7 +117,7 @@ public class RetrySchedulerTest {
     @Test
     void shouldReturnEarliestDeliveryWithoutRemovingIt() {
 
-        RetryScheduler scheduler = new RetryScheduler();
+        RetryScheduler scheduler = new RetryScheduler(100);
 
         ScheduledDelivery d1 =
                 new ScheduledDelivery("event-C", "endpoint-1", 1, 300);
@@ -147,7 +146,7 @@ public class RetrySchedulerTest {
     @Test
     void shouldCountDeliveriesByEndpoint() {
 
-        RetryScheduler scheduler = new RetryScheduler();
+        RetryScheduler scheduler = new RetryScheduler(100);
 
         scheduler.schedule(
                 new ScheduledDelivery("event-A", "endpoint-1", 1, 100)
@@ -184,8 +183,92 @@ public class RetrySchedulerTest {
     @Test
     void shouldReturnEmptyMapWhenQueueIsEmpty() {
 
-        RetryScheduler scheduler = new RetryScheduler();
+        RetryScheduler scheduler = new RetryScheduler(100);
 
         assertTrue(scheduler.countByEndpoint().isEmpty());
+    }
+
+    @Test
+    void shouldAcceptDeliveriesUntilCapacityIsReached() {
+
+        RetryScheduler scheduler = new RetryScheduler(2);
+
+        ScheduledDelivery d1 =
+                new ScheduledDelivery("event-A", "endpoint-1", 1, 100);
+
+        ScheduledDelivery d2 =
+                new ScheduledDelivery("event-B", "endpoint-1", 1, 200);
+
+        assertTrue(scheduler.schedule(d1));
+        assertTrue(scheduler.schedule(d2));
+
+        assertEquals(2, scheduler.size());
+    }
+
+    @Test
+    void shouldRejectDeliveryWhenQueueIsFull() {
+
+        RetryScheduler scheduler = new RetryScheduler(2);
+
+        ScheduledDelivery d1 =
+                new ScheduledDelivery("event-A", "endpoint-1", 1, 100);
+
+        ScheduledDelivery d2 =
+                new ScheduledDelivery("event-B", "endpoint-1", 1, 200);
+
+        ScheduledDelivery d3 =
+                new ScheduledDelivery("event-C", "endpoint-1", 1, 300);
+
+        assertTrue(scheduler.schedule(d1));
+        assertTrue(scheduler.schedule(d2));
+
+        assertFalse(scheduler.schedule(d3));
+
+        assertEquals(2, scheduler.size());
+    }
+
+    @Test
+    void shouldAcceptNewDeliveryAfterPollingFreesCapacity() {
+
+        RetryScheduler scheduler = new RetryScheduler(2);
+
+        ScheduledDelivery d1 =
+                new ScheduledDelivery("event-A", "endpoint-1", 1, 100);
+
+        ScheduledDelivery d2 =
+                new ScheduledDelivery("event-B", "endpoint-1", 1, 200);
+
+        ScheduledDelivery d3 =
+                new ScheduledDelivery("event-C", "endpoint-1", 1, 300);
+
+        assertTrue(scheduler.schedule(d1));
+        assertTrue(scheduler.schedule(d2));
+
+        // Queue is full.
+        assertFalse(scheduler.schedule(d3));
+
+        // Remove the first delivery.
+        List<ScheduledDelivery> polled = scheduler.pollDue(100);
+
+        assertEquals(List.of(d1), polled);
+
+        // Capacity is available again.
+        assertTrue(scheduler.schedule(d3));
+
+        assertEquals(2, scheduler.size());
+    }
+
+    @Test
+    void shouldRejectInvalidCapacity() {
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> new RetryScheduler(0)
+        );
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> new RetryScheduler(-1)
+        );
     }
 }
