@@ -19,7 +19,7 @@ public final class RetryScheduler {
         this.maxSize = maxSize;
     }
 
-    public boolean schedule(ScheduledDelivery delivery){
+    public synchronized boolean schedule(ScheduledDelivery delivery){
         Objects.requireNonNull(delivery, "delivery");
         if (deliveryPriorityQueue.size() >= maxSize) {
             return false; // Returns false instead of throwing: a full scheduler is an expected condition under load, not a programming error. (That's the same offer vs add reasoning from BoundedQueue.)
@@ -27,15 +27,15 @@ public final class RetryScheduler {
         return deliveryPriorityQueue.offer(delivery);
     }
 
-    public Optional<ScheduledDelivery> peekNext(){
+    public synchronized Optional<ScheduledDelivery> peekNext(){
         return Optional.ofNullable(deliveryPriorityQueue.peek());
     }
 
-    public Map<String, Long> countByEndpoint(){
+    public synchronized Map<String, Long> countByEndpoint(){
         return deliveryPriorityQueue.stream().collect(Collectors.groupingBy(ScheduledDelivery::endpointId, Collectors.counting())); // because we are doing counting not ordering
     }
 
-    public List<ScheduledDelivery> pollDue(long nowEpochSeconds){
+    public synchronized List<ScheduledDelivery> pollDue(long nowEpochSeconds){
         List<ScheduledDelivery> dueDeliveries = new ArrayList<>();
 
         while (!deliveryPriorityQueue.isEmpty()){
@@ -51,7 +51,7 @@ public final class RetryScheduler {
         return dueDeliveries;
     }
 
-    public int size() {
+    public synchronized int size() {
         return deliveryPriorityQueue.size();
     }
 }
