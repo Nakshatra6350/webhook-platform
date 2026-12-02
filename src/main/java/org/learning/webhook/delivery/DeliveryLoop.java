@@ -8,7 +8,7 @@ import java.util.Objects;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 
-public class DeliveryLoop implements Runnable{
+public final class DeliveryLoop implements Runnable{
     private volatile boolean running = true;
     private final RetryScheduler scheduler;
     private final Consumer<ScheduledDelivery> handler;
