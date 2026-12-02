@@ -16,12 +16,14 @@ public final class DeliveryLoop implements Runnable{
     private final Consumer<ScheduledDelivery> handler;
     private final LongSupplier clock;
     private final Executor executor;
+    private final DeliveryStats stats;
 
-    public DeliveryLoop(RetryScheduler scheduler, Consumer<ScheduledDelivery> handler, LongSupplier clock, Executor executor) {
+    public DeliveryLoop(RetryScheduler scheduler, Consumer<ScheduledDelivery> handler, LongSupplier clock, Executor executor, DeliveryStats stats) {
         this.scheduler = Objects.requireNonNull(scheduler, "scheduler");
         this.handler = Objects.requireNonNull(handler, "handler");
         this.clock = Objects.requireNonNull(clock, "clock");
         this.executor = Objects.requireNonNull(executor, "executor");
+        this.stats = Objects.requireNonNull(stats, "stats");;
     }
 
     public void stop(){
@@ -38,12 +40,22 @@ public final class DeliveryLoop implements Runnable{
                     executor.execute(() -> {
                         try{
                             handler.accept(delivery);
+                            stats.recordSuccess();
                         }catch (RuntimeException e){
+                            stats.recordFailure(delivery.endpointId());
                             System.err.println("Delivery " + delivery.eventId() + " failed: " + e.getMessage());
                         }
                     });
                 }catch (RejectedExecutionException e){
-                    scheduler.schedule(delivery);
+                    boolean rescheduled = scheduler.schedule(delivery);
+
+                    if (!rescheduled) {
+                        stats.recordDropped();
+                        System.err.println(
+                                "Delivery dropped: " + delivery.eventId()
+                                        + " — executor and scheduler are full"
+                        );
+                    }
                 }
             }
 

@@ -8,10 +8,7 @@ import org.learning.webhook.schedule.ScheduledDelivery;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.concurrent.ArrayBlockingQueue;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ThreadPoolExecutor;
-import java.util.concurrent.TimeUnit;
+import java.util.concurrent.*;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -22,6 +19,8 @@ class DeliveryLoopTest {
 
         // Create scheduler
         RetryScheduler scheduler = new RetryScheduler(10);
+        DeliveryStats stats = new DeliveryStats();
+
 
         // Create three deliveries that are already due
         ScheduledDelivery d1 =
@@ -50,7 +49,8 @@ class DeliveryLoopTest {
                     done.countDown();
                 },
                 () -> 1000L,
-                Runnable::run
+                Runnable::run,
+                stats
         );
 
 
@@ -77,6 +77,8 @@ class DeliveryLoopTest {
     void shouldContinueProcessingWhenOneDeliveryFailsWithLatch() throws InterruptedException {
 
         RetryScheduler scheduler = new RetryScheduler(10);
+        DeliveryStats stats = new DeliveryStats();
+
 
         ScheduledDelivery d1 =
                 new ScheduledDelivery("event-A", "endpoint-1", 1, 100);
@@ -106,7 +108,8 @@ class DeliveryLoopTest {
                     done.countDown();
                 },
                 () -> 1000L,
-                Runnable::run
+                Runnable::run,
+                stats
         );
 
         Thread workerThread = new Thread(deliveryLoop);
@@ -128,6 +131,8 @@ class DeliveryLoopTest {
             throws InterruptedException {
 
         RetryScheduler scheduler = new RetryScheduler(10);
+        DeliveryStats stats = new DeliveryStats();
+
 
         ScheduledDelivery slow =
                 new ScheduledDelivery("event-A", "endpoint-1", 1, 100);
@@ -178,7 +183,8 @@ class DeliveryLoopTest {
                     }
                 },
                 () -> 1000L,
-                executor
+                executor,
+                stats
         );
 
         Thread workerThread = new Thread(deliveryLoop);
@@ -211,5 +217,65 @@ class DeliveryLoopTest {
         assertTrue(processed.contains(slow));
         assertTrue(processed.contains(fast1));
         assertTrue(processed.contains(fast2));
+    }
+
+    @Test
+    void shouldCountSuccessesAndFailuresExactlyUnderConcurrency() throws InterruptedException {
+        int deliveries = 200;
+        int endpoints = 4;
+        String failingEndpoint = "endpoint-3";
+
+        // 1. Schedule 200 deliveries, all already due, spread across 4 endpoints.
+        RetryScheduler scheduler = new RetryScheduler(deliveries);
+        for (int i = 0; i < deliveries; i++) {
+            scheduler.schedule(new ScheduledDelivery(
+                    "event-" + i, "endpoint-" + (i % endpoints), 1, 100));
+        }
+
+        DeliveryStats stats = new DeliveryStats();
+        CountDownLatch handled = new CountDownLatch(deliveries);
+
+        // 2. A pool of 8 threads, with a queue big enough that nothing is rejected.
+        ThreadPoolExecutor pool = new ThreadPoolExecutor(
+                8, 8, 0L, TimeUnit.MILLISECONDS,
+                new ArrayBlockingQueue<>(deliveries),
+                new ThreadPoolExecutor.CallerRunsPolicy());
+
+        // 3. The handler fails for one endpoint, and ALWAYS counts down (finally).
+        DeliveryLoop loop = new DeliveryLoop(
+                scheduler,
+                delivery -> {
+                    try {
+                        if (delivery.endpointId().equals(failingEndpoint)) {
+                            throw new RuntimeException("Endpoint down");
+                        }
+                    } finally {
+                        handled.countDown();
+                    }
+                },
+                () -> 1000L,
+                pool,
+                stats);
+
+        Thread loopThread = new Thread(loop);
+        loopThread.start();
+
+        // 4. Wait until every delivery has reached the handler...
+        try {
+            assertTrue(handled.await(5, TimeUnit.SECONDS), "Not every delivery was handled in time");
+        } finally {
+            loop.stop();
+            loopThread.join();
+            pool.shutdown();
+        }
+
+        // 5. ...then wait until every task has FULLY finished, including the stats recording.
+        assertTrue(pool.awaitTermination(5, TimeUnit.SECONDS), "The pool didn't finish in time");
+
+        // 6. Only now are the counts complete.
+        assertEquals(150, stats.getSuccessCount());
+        assertEquals(50, stats.getFailedCount());
+        assertEquals(50, stats.getFailuresForEndpoint(failingEndpoint));
+        assertEquals(0, stats.getFailuresForEndpoint("endpoint-0"));
     }
 }
