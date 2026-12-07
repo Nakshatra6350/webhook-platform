@@ -5,6 +5,10 @@ import com.zaxxer.hikari.HikariDataSource;
 
 import java.sql.DriverManager;
 import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
 
 public final class DbDemo {
 
@@ -12,7 +16,7 @@ public final class DbDemo {
 
     private DbDemo() { }
 
-    private static final int TEST = 5;
+    private static final int TEST = 6;
 
     public static void main(String[] args) {
         String url = requiredEnv("DB_URL");
@@ -37,8 +41,53 @@ public final class DbDemo {
                     run("Test 5b", () -> repo.recordSuccess(4, 200));
                     run("Test 5c", () -> repo.recordSuccess(4, 503));
                 }
+                case 6 -> {
+                    CountDownLatch startGun = new CountDownLatch(1);
+                    Map<String, List<Long>> claimedIds = new ConcurrentHashMap<>();
+
+                    Thread workerA = new Thread(() -> claimAndReport("worker-A", repo, now, startGun, claimedIds));
+                    Thread workerB = new Thread(() -> claimAndReport("worker-B", repo, now, startGun, claimedIds));
+                    workerA.start();
+                    workerB.start();
+
+                    startGun.countDown();          // 🔫 both race now
+                    workerA.join();
+                    workerB.join();
+
+                    // automatic check: ids claimed by BOTH workers (should be empty)
+                    List<Long> a = claimedIds.getOrDefault("worker-A", List.of());
+                    List<Long> b = claimedIds.getOrDefault("worker-B", List.of());
+                    List<Long> overlap = a.stream().filter(b::contains).toList();
+                    System.out.println("Overlap: " + overlap);
+
+                }
                 default -> System.out.println("Unknown test " + TEST);
             }
+        } catch (InterruptedException e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    private static void claimAndReport(String workerId, JdbcDeliveryRepository repo, long now,
+                                       CountDownLatch startGun, Map<String, List<Long>> claimedIds) {
+        try {
+            startGun.await();
+            List<ClaimedDelivery> claimed = repo.claimDue(workerId, now, 3, 30);
+            claimedIds.put(workerId, claimed.stream().map(ClaimedDelivery::deliveryId).toList());
+
+            StringBuilder report = new StringBuilder(workerId + " claimed " + claimed.size() + ":\n");
+            for (ClaimedDelivery delivery : claimed) {
+                report.append("  delivery ").append(delivery.deliveryId())
+                        .append(", event ").append(delivery.eventId())
+                        .append(", endpoint ").append(delivery.endpointId())
+                        .append(", attempt ").append(delivery.attempt())
+                        .append(", url ").append(delivery.url()).append('\n');
+            }
+            System.out.print(report);                     // ONE print → never interleaved
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();          // restore the flag (Java Lesson 14)
+        } catch (RuntimeException e) {
+            System.out.println(workerId + " FAILED: " + e.getMessage());
         }
     }
 
