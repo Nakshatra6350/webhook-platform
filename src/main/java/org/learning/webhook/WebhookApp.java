@@ -1,10 +1,8 @@
 package org.learning.webhook;
 
-import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
-import org.learning.webhook.config.ENV;
+import org.learning.webhook.config.Env;
 import org.learning.webhook.db.DataSources;
-import org.learning.webhook.db.DbDemo;
 import org.learning.webhook.db.DeliveryRepository;
 import org.learning.webhook.db.JdbcDeliveryRepository;
 import org.learning.webhook.delivery.DeliveryWorker;
@@ -25,9 +23,9 @@ public class WebhookApp {
     private WebhookApp(){}
 
     public static void main(String[] args){
-        String url = ENV.required("DB_URL");
-        String user = ENV.required("DB_USER");
-        String password = ENV.required("DB_PASSWORD");
+        String url = Env.required("DB_URL");
+        String user = Env.required("DB_USER");
+        String password = Env.required("DB_PASSWORD");
 
         try (HikariDataSource dataSource = DataSources.createPool(url, user, password)) {
             DeliveryRepository repository = new JdbcDeliveryRepository(dataSource::getConnection);

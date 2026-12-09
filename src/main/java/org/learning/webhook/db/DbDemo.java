@@ -1,10 +1,8 @@
 package org.learning.webhook.db;
 
-import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
-import org.learning.webhook.config.ENV;
+import org.learning.webhook.config.Env;
 
-import java.sql.DriverManager;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -20,9 +18,9 @@ public final class DbDemo {
     private static final int TEST = 6;
 
     public static void main(String[] args) {
-        String url = ENV.required("DB_URL");
-        String user = ENV.required("DB_USER");
-        String password = ENV.required("DB_PASSWORD");
+        String url = Env.required("DB_URL");
+        String user = Env.required("DB_USER");
+        String password = Env.required("DB_PASSWORD");
 
         // Pool: created ONCE for the whole program, closed at the end
         try (HikariDataSource dataSource = DataSources.createPool(url, user, password)) {

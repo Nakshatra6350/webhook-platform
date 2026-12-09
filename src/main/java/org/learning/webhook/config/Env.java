@@ -1,6 +1,6 @@
 package org.learning.webhook.config;
 
-public final class ENV {
+public final class Env {
     public static String required(String name) {
         String value = System.getenv(name);
         if (value == null || value.isBlank()) {
