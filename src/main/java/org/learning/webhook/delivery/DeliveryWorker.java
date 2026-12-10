@@ -1,15 +1,21 @@
 package org.learning.webhook.delivery;
 
+import jakarta.annotation.PostConstruct;
+import jakarta.annotation.PreDestroy;
 import org.learning.webhook.db.ClaimedDelivery;
 import org.learning.webhook.db.DeliveryRepository;
 import org.learning.webhook.model.DeliveryOutcome;
 import org.learning.webhook.model.StatusClassifier;
 import org.learning.webhook.retry.RetryPolicy;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Component;
 
 import java.util.List;
 import java.util.Objects;
 import java.util.function.LongSupplier;
 
+@Component
 public final class DeliveryWorker {
 
     private final String workerId;
@@ -20,8 +26,20 @@ public final class DeliveryWorker {
     private final int batchSize;
     private final long leaseSeconds;
 
-    public DeliveryWorker(String workerId, DeliveryRepository repository, WebhookSender sender,
-                          RetryPolicy retryPolicy, LongSupplier clock, int batchSize, long leaseSeconds) {
+    @PostConstruct
+        // jakarta.annotation.PostConstruct
+    void started() { System.out.println("worker ready: " + workerId); }
+
+    @PreDestroy
+        // jakarta.annotation.PreDestroy
+    void stopping() { System.out.println("worker stopping: " + workerId); }
+
+    public DeliveryWorker(@Value("${worker.id:worker-A}") String workerId,
+                          DeliveryRepository repository,
+                          WebhookSender sender,
+                          RetryPolicy retryPolicy, LongSupplier clock,
+                          @Value("${worker.batch-size:10}")int batchSize,
+                          @Value("${worker.lease-seconds:30}") long leaseSeconds) {
         if (workerId == null || workerId.isBlank())
             throw new IllegalArgumentException("workerId must not be blank, got: " + workerId);
         if (batchSize <= 0) throw new IllegalArgumentException("batchSize must be > 0, got: " + batchSize);

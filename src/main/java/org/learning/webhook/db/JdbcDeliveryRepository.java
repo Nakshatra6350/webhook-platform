@@ -3,6 +3,7 @@ package org.learning.webhook.db;
 import org.learning.webhook.error.WebhookException;
 import org.learning.webhook.model.DeliveryOutcome;
 import org.learning.webhook.model.StatusClassifier;
+import org.springframework.stereotype.Repository;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -16,6 +17,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 
+@Repository
 public final class JdbcDeliveryRepository implements DeliveryRepository {
 
     private static final int MAX_TRANSACTION_ATTEMPTS = 3;

@@ -18,7 +18,9 @@ public final class WebhookSpringApp {
 
         try (AnnotationConfigApplicationContext context =
                      new AnnotationConfigApplicationContext(WebhookConfig.class)) {
+            System.out.println("======= Context Ready =======");
             DeliveryWorker worker = context.getBean(DeliveryWorker.class);
+            System.out.println(Arrays.toString(context.getBeanDefinitionNames()));
             for (int run = 1; run <= RUNS; run++) {
                 int processed = worker.runOnce();
                 System.out.println("run " + run + ": processed " + processed);
